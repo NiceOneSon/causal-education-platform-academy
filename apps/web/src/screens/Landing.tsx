@@ -1,6 +1,5 @@
 // 로그인 전 첫 화면.
-// 스타일은 디자인 시스템(causal-education-platform-design)이 연결되면 그 컴포넌트로 바꾼다.
-// 그 전까지 이 레포에서 스타일을 따로 만들지 않는다.
+// 스타일은 이 레포 안의 디자인 시스템 패키지(중앙 레포 D-064)가 생기면 그 컴포넌트로 바꾼다.
 const ROLES = ['원장', '강사', '학생', '학부모'] as const;
 
 export function Landing() {
