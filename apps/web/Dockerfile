@@ -7,8 +7,10 @@ COPY apps/web/package.json apps/web/
 COPY contracts/package.json contracts/
 COPY integrations/learning/package.json integrations/learning/
 COPY integrations/messaging/package.json integrations/messaging/
+COPY packages/design-system/package.json packages/design-system/
 RUN npm ci --workspace=@academy/web --include-workspace-root=false
 COPY contracts contracts
+COPY packages/design-system packages/design-system
 COPY apps/web apps/web
 RUN npm run build -w @academy/web
 
