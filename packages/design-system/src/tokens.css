@@ -4,7 +4,9 @@
  *
  * 값의 출처
  * - 색: branding 결정 D-095 1·2 그대로. 블랙과 아이보리 둘뿐이다.
- *   흐린 글자·테두리·비활성·오류처럼 다른 색이 필요한 값은 branding이 정할 때까지 두지 않는다(중앙 P-272).
+ * - 보조 색(흐린 글자·테두리·비활성·오류·초점): branding 결정 D-103 그대로. 오류 빨강만 새 색이고
+ *   나머지는 블랙과 아이보리를 섞은 값이다. 모드마다 값이 달라 @theme에 따로 두지 않고 아래 모드 블록에만 둔다.
+ *   오류 빨강은 입력·처리 오류에만 쓰고, 진단 결과·문항 맞음·틀림·형광체 광색에는 쓰지 않는다(D-103 4).
  * - 간격·모서리·글자 크기: Tailwind 기본 단계. 임시값이다(중앙 P-270 3).
  * - 글꼴: 기기 기본 한글 글꼴. 임시값이다(중앙 P-270 4). branding이 글꼴을 정하면 --font-sans만 고친다.
  */
@@ -25,22 +27,46 @@
     sans-serif;
 }
 
-/* 모드에 따라 바뀌는 값. 화면은 bg-surface, text-ink를 쓴다. */
+/* 모드에 따라 바뀌는 값. 화면은 bg-surface, text-ink를 쓰고, 보조 색은 부품 안에서 쓴다. */
 @theme inline {
   --color-surface: var(--ds-surface);
   --color-ink: var(--ds-ink);
+  /* D-103 1 흐린 글자: 도움말·보조 설명·안내 문구 */
+  --color-muted: var(--ds-muted);
+  /* D-103 2 테두리: 입력칸·버튼 경계(3:1 이상)와 구분선·카드(약하게) */
+  --color-line: var(--ds-line);
+  --color-line-subtle: var(--ds-line-subtle);
+  /* D-103 3 비활성: 글자·테두리 */
+  --color-disabled: var(--ds-disabled);
+  /* D-103 4 오류: 입력·처리 오류에만, 기호·글자와 함께 */
+  --color-danger: var(--ds-danger);
+  /* D-103 5 초점 표시: 본문 색 테 */
+  --color-focus: var(--ds-focus);
 }
 
-/* 밝은 모드는 아이보리 바탕, 다크 모드는 블랙 바탕 (D-095 2) */
+/* 밝은 모드는 아이보리 바탕, 다크 모드는 블랙 바탕 (D-095 2)
+ * 보조 색의 대비는 그 모드 바탕 위 WCAG 대비비다(D-103, 중앙 processes/branding/identity.md 보조 색 절). */
 :root,
 [data-theme="light"] {
   --ds-surface: var(--color-ivory);
   --ds-ink: var(--color-black);
+  --ds-muted: #696764; /* 5.3:1 */
+  --ds-line: #8a8883; /* 3.3:1 */
+  --ds-line-subtle: #cecbc2; /* 1.5:1 */
+  --ds-disabled: #acaaa2; /* 2.2:1 */
+  --ds-danger: #b3261e; /* 6.1:1 */
+  --ds-focus: var(--color-black); /* 16.3:1 */
 }
 
 [data-theme="dark"] {
   --ds-surface: var(--color-black);
   --ds-ink: var(--color-ivory);
+  --ds-muted: #96948e; /* 5.7:1 */
+  --ds-line: #74726e; /* 3.6:1 */
+  --ds-line-subtle: #474644; /* 1.9:1 */
+  --ds-disabled: #5e5c59; /* 2.6:1 */
+  --ds-danger: #ff8a80; /* 7.6:1 */
+  --ds-focus: var(--color-ivory); /* 16.3:1 */
 }
 
 @layer base {
@@ -56,5 +82,11 @@
 
   [data-theme="dark"] {
     color-scheme: dark;
+  }
+
+  /* D-103 5: 초점 표시는 부품 밖으로 2px 띄우고 2px 테 */
+  :focus-visible {
+    outline: 2px solid var(--ds-focus);
+    outline-offset: 2px;
   }
 }
