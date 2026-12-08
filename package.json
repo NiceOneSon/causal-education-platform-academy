@@ -9,6 +9,7 @@
     "apps/api",
     "apps/web",
     "contracts",
+    "integrations/identity",
     "integrations/learning",
     "packages/design-system",
     "integrations/messaging"

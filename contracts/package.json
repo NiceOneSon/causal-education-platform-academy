@@ -4,10 +4,11 @@
   "type": "module",
   "exports": {
     "./academies": "./generated/academies.ts",
+    "./auth": "./generated/auth.ts",
     "./openapi/*": "./openapi/*"
   },
   "scripts": {
-    "generate": "openapi-typescript openapi/academies.yaml -o generated/academies.ts"
+    "generate": "openapi-typescript openapi/academies.yaml -o generated/academies.ts && openapi-typescript openapi/auth.yaml -o generated/auth.ts"
   },
   "devDependencies": {
     "openapi-typescript": "^7.13.0"

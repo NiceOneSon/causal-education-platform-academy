@@ -12,7 +12,9 @@ export interface ContractOperation {
   url: string;
   /** OpenAPI 경로 문법: /academies/{academyId} */
   path: string;
-  schema: { params?: Json; body?: Json; response: Record<string, Json> };
+  /** 계약의 security 가 걸려 있으면 true. 로그인한 요청만 받는다. */
+  secured: boolean;
+  schema: { params?: Json; querystring?: Json; body?: Json; response: Record<string, Json> };
 }
 
 export interface Contract {
@@ -63,6 +65,7 @@ export function loadContract(file: string | URL): Contract {
     ...(rewriteSchema(schema) as Json),
   }));
 
+  const defaultSecurity = (doc.security ?? []) as Json[];
   const operations: ContractOperation[] = [];
   for (const [path, rawItem] of Object.entries(doc.paths as Json)) {
     const item = rawItem as Json;
@@ -83,6 +86,15 @@ export function loadContract(file: string | URL): Contract {
           properties: Object.fromEntries(pathParams.map((p) => [p.name, rewriteSchema(p.schema)])),
         };
       }
+      const queryParams = params.filter((p) => p.in === 'query');
+      if (queryParams.length) {
+        const required = queryParams.filter((p) => p.required === true).map((p) => p.name);
+        schema.querystring = {
+          type: 'object',
+          ...(required.length ? { required } : {}),
+          properties: Object.fromEntries(queryParams.map((p) => [p.name, rewriteSchema(p.schema)])),
+        };
+      }
       if (op.requestBody) {
         schema.body = jsonSchemaOf(resolveRef(doc, op.requestBody as Json).content);
       }
@@ -91,11 +103,14 @@ export function loadContract(file: string | URL): Contract {
         if (body) schema.response[status] = body;
       }
 
+      // security 가 빈 목록이거나 빈 요구({})뿐이면 로그인 없이 받는다.
+      const security = (op.security ?? defaultSecurity) as Json[];
       operations.push({
         operationId,
         method: method.toUpperCase() as ContractOperation['method'],
         path,
         url: path.replace(/\{(\w+)\}/g, ':$1'),
+        secured: security.some((requirement) => Object.keys(requirement).length > 0),
         schema,
       });
     }
