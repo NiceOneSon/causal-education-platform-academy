@@ -10,11 +10,15 @@ info:
     이 파일이 서버와 웹의 원본이다. API를 바꿀 때는 이 파일을 먼저 고친다.
 tags:
   - name: auth
+# 기본은 로그인이 필요하다. 로그인 없이 받는 operation 에만 security: [] 를 적는다.
+security:
+  - sessionCookie: []
 paths:
   /auth/providers:
     get:
       operationId: listAuthProviders
       tags: [auth]
+      security: []
       summary: 켜져 있는 로그인 제공자
       responses:
         "200":
@@ -29,6 +33,7 @@ paths:
     get:
       operationId: startLogin
       tags: [auth]
+      security: []
       summary: 로그인 시작. 제공자의 로그인 화면으로 보낸다
       parameters:
         - name: returnTo
@@ -58,11 +63,13 @@ paths:
     get:
       operationId: finishLogin
       tags: [auth]
+      security: []
       summary: 제공자가 돌려보낸 뒤 로그인을 끝낸다
       description: |
         성공하면 로그인 기록을 만들고 쿠키를 준 뒤 returnTo(없으면 로그인 뒤 화면)로 보낸다.
         실패하면 로그인 화면으로 보내고 error 쿼리에 이유를 적는다:
         not_registered(가입하지 않은 계정), cancelled(제공자에서 그만둠), failed(확인하지 못함).
+        로그인을 시작한 지 10분이 지나면 끝낼 수 없다.
       parameters:
         - name: code
           in: query
@@ -96,10 +103,14 @@ paths:
     post:
       operationId: logout
       tags: [auth]
+      security: []
       summary: 로그아웃. 로그인 기록과 쿠키를 지운다 (로그인하지 않았어도 성공)
+      description: 본문 없이 보낸다. JSON 이라고 하고 본문을 비우면 400 이다.
       responses:
         "204":
           description: 로그아웃됨
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/ForbiddenOrigin"
   /me:
@@ -107,8 +118,6 @@ paths:
       operationId: getMe
       tags: [auth]
       summary: 로그인한 계정과 학원에서의 역할
-      security:
-        - sessionCookie: []
       responses:
         "200":
           description: 로그인한 계정
@@ -136,7 +145,7 @@ components:
         pattern: "^[a-z]{1,20}$"
   responses:
     BadRequest:
-      description: 요청 형식이 계약과 맞지 않음
+      description: 요청 형식이 계약과 맞지 않음. 허용한 웹 주소가 여럿인데 그 밖의 주소로 들어온 요청도 여기에 든다.
       content:
         application/json:
           schema:

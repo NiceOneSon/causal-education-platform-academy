@@ -56,6 +56,7 @@ export interface paths {
          * @description 성공하면 로그인 기록을 만들고 쿠키를 준 뒤 returnTo(없으면 로그인 뒤 화면)로 보낸다.
          *     실패하면 로그인 화면으로 보내고 error 쿼리에 이유를 적는다:
          *     not_registered(가입하지 않은 계정), cancelled(제공자에서 그만둠), failed(확인하지 못함).
+         *     로그인을 시작한 지 10분이 지나면 끝낼 수 없다.
          */
         get: operations["finishLogin"];
         put?: never;
@@ -75,7 +76,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 로그아웃. 로그인 기록과 쿠키를 지운다 (로그인하지 않았어도 성공) */
+        /**
+         * 로그아웃. 로그인 기록과 쿠키를 지운다 (로그인하지 않았어도 성공)
+         * @description 본문 없이 보낸다. JSON 이라고 하고 본문을 비우면 400 이다.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -136,7 +140,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description 요청 형식이 계약과 맞지 않음 */
+        /** @description 요청 형식이 계약과 맞지 않음. 허용한 웹 주소가 여럿인데 그 밖의 주소로 들어온 요청도 여기에 든다. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -277,6 +281,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
             403: components["responses"]["ForbiddenOrigin"];
         };
     };

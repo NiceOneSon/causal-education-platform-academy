@@ -41,7 +41,7 @@ try {
     `INSERT INTO academies (name) VALUES ('가짜수학학원') RETURNING id`,
   );
   const academyId = academy.rows[0]!.id;
-  // 가짜 로그인: /auth/fake/start?loginHint=fake-director (원장), fake-teacher (강사)
+  // 가짜 로그인: http://localhost:5173/api/auth/fake/start?loginHint=fake-director (원장), fake-teacher (강사)
   await client.query(
     `INSERT INTO teachers (academy_id, name, account_id, role) VALUES ($1, '가짜원장', $2, 'director')`,
     [academyId, await fakeAccount('fake-director')],

@@ -232,6 +232,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description 허용하지 않은 웹 주소에서 온 요청 (상태를 바꾸는 요청은 허용한 웹 주소에서 온 것만 받는다) */
+        ForbiddenOrigin: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description 대상이 없음 (다른 학원의 대상도 없음으로 본다) */
         NotFound: {
             headers: {
@@ -305,6 +314,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["ForbiddenOrigin"];
         };
     };
     getAcademy: {
@@ -380,6 +390,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["ForbiddenOrigin"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -432,6 +443,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["ForbiddenOrigin"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -484,6 +496,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["ForbiddenOrigin"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidReference"];
         };
@@ -534,6 +547,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["ForbiddenOrigin"];
             404: components["responses"]["NotFound"];
         };
     };

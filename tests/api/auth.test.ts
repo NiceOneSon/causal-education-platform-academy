@@ -2,10 +2,10 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../apps/api/src/app.ts';
 import type { AuthOptions } from '../../apps/api/src/auth.ts';
-import { createFakeIdentityProvider } from '../../integrations/identity/src/index.ts';
+import { createFakeIdentityProvider, type IdentityProvider } from '../../integrations/identity/src/index.ts';
 import { loadContractChecker } from '../helpers/contract-checker.ts';
 import { testDatabaseUrl } from '../helpers/test-db.ts';
 
@@ -13,6 +13,7 @@ const WEB_ORIGIN = 'http://academy.localhost:5173';
 const SESSION_COOKIE = 'academy_session';
 const SECURE_SESSION_COOKIE = '__Host-academy_session';
 const STATE_COOKIE = 'academy_login_state';
+const SECURE_STATE_COOKIE = '__Host-academy_login_state';
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
 
 const { errors: contractErrors } = loadContractChecker('auth.yaml');
@@ -81,23 +82,29 @@ interface LoginOptions {
   cookies?: Record<string, string>;
   target?: FastifyInstance;
   sessionCookie?: string;
+  stateCookie?: string;
+  /** 웹 주소에서 API가 붙는 경로. 프록시가 하듯 이 앞부분을 떼고 서버에 보낸다. */
+  apiPath?: string;
 }
 
 /** 가짜 제공자로 로그인을 처음부터 끝까지 한다. */
 async function login(subject: string, options: LoginOptions = {}) {
   const target = options.target ?? app;
+  const stateCookie = options.stateCookie ?? STATE_COOKIE;
   const params = new URLSearchParams({ loginHint: subject });
   if (options.returnTo) params.set('returnTo', options.returnTo);
   const start = await target.inject({ method: 'GET', url: `/auth/fake/start?${params}` });
   expect(start.statusCode).toBe(302);
-  const state = cookieOf(start, STATE_COOKIE);
+  const state = cookieOf(start, stateCookie);
   expect(state, 'state 쿠키').toBeDefined();
   // 실제 제공자라면 여기서 제공자의 화면을 거친다. 가짜 제공자는 바로 돌아올 주소를 준다.
   const back = new URL(start.headers.location as string, WEB_ORIGIN);
+  const apiPath = options.apiPath ?? '';
+  expect(back.pathname.startsWith(`${apiPath}/auth/`), back.pathname).toBe(true);
   const finish = await target.inject({
     method: 'GET',
-    url: back.pathname + back.search,
-    cookies: { ...options.cookies, [STATE_COOKIE]: state!.value },
+    url: back.pathname.slice(apiPath.length) + back.search,
+    cookies: { ...options.cookies, [stateCookie]: state!.value },
   });
   return { start, finish, session: cookieOf(finish, options.sessionCookie ?? SESSION_COOKIE) };
 }
@@ -136,7 +143,7 @@ describe('로그인 시작', () => {
     expect(location.origin + location.pathname).toBe(`${WEB_ORIGIN}/auth/fake/callback`);
     expect(location.searchParams.get('state')).toBeTruthy();
     const state = cookieOf(res, STATE_COOKIE)!;
-    expect(state).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/auth' });
+    expect(state).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
     expect(state.maxAge).toBeGreaterThan(0);
     expect(state.maxAge).toBeLessThanOrEqual(600);
     expect(res.headers['cache-control']).toBe('no-store');
@@ -224,6 +231,42 @@ describe('로그인 끝내기', () => {
     expect(res.headers.location).toBe('/?error=cancelled');
   });
 
+  it('제공자가 다른 실패를 알려 주면 그만둔 것으로 보지 않는다', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth/fake/callback?error=server_error' });
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe('/?error=failed');
+  });
+
+  it('state 는 맞는데 code 가 없으면 로그인되지 않는다', async () => {
+    await seedStaff('fake-director');
+    const start = await app.inject({ method: 'GET', url: '/auth/fake/start' });
+    const state = new URL(start.headers.location as string).searchParams.get('state')!;
+    const res = await app.inject({
+      method: 'GET',
+      url: `/auth/fake/callback?state=${state}`,
+      cookies: { [STATE_COOKIE]: cookieOf(start, STATE_COOKIE)!.value },
+    });
+    expect(res.headers.location).toBe('/?error=failed');
+    expect(await count('sessions')).toBe(0);
+  });
+
+  it('로그인을 시작한 지 10분이 지나면 끝낼 수 없다 (쿠키 값을 따로 들고 있어도)', async () => {
+    await seedStaff('fake-director');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const start = await app.inject({ method: 'GET', url: '/auth/fake/start' });
+      const back = new URL(start.headers.location as string);
+      const cookies = { [STATE_COOKIE]: cookieOf(start, STATE_COOKIE)!.value };
+
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 1000);
+      const late = await app.inject({ method: 'GET', url: back.pathname + back.search, cookies });
+      expect(late.headers.location).toBe('/?error=failed');
+      expect(await count('sessions')).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('제공자가 계정을 확인해 주지 않으면 로그인되지 않는다', async () => {
     // 가짜 제공자는 모양이 틀린 code를 거절한다
     const { finish, session } = await login('BAD CODE');
@@ -255,6 +298,22 @@ describe('내 계정', () => {
     await login('fake-director');
     const res = await me({ [SESSION_COOKIE]: 'not-a-real-token' });
     expect(res.statusCode).toBe(401);
+    // 쓸모없는 쿠키는 지우게 한다
+    expect(cookieOf(res, SESSION_COOKIE)).toMatchObject({ value: '', path: '/' });
+    expect(await count('sessions')).toBe(1);
+  });
+
+  it('학원에 속하지 않은 계정은 빈 목록을 받는다', async () => {
+    const account = await db.query<{ id: string }>('INSERT INTO accounts DEFAULT VALUES RETURNING id');
+    const accountId = account.rows[0]!.id;
+    await db.query(`INSERT INTO account_identities (provider, subject, account_id) VALUES ('fake', 'fake-alone', $1)`, [
+      accountId,
+    ]);
+    const { session } = await login('fake-alone');
+    const res = await me({ [SESSION_COOKIE]: session!.value });
+    expect(res.statusCode).toBe(200);
+    expect(contractErrors('Me', res.json())).toBeNull();
+    expect(res.json()).toEqual({ accountId, memberships: [] });
   });
 
   it('로그인한 계정과 학원에서의 역할을 준다', async () => {
@@ -384,9 +443,14 @@ describe('https 웹 주소', () => {
       const { start, finish, session } = await login('fake-director', {
         target: secureApp,
         sessionCookie: SECURE_SESSION_COOKIE,
+        stateCookie: SECURE_STATE_COOKIE,
       });
       expect(new URL(start.headers.location as string).origin).toBe('https://academy.example.test');
-      expect(cookieOf(start, STATE_COOKIE)).toMatchObject({ secure: true, httpOnly: true });
+      // 로그인 시작 쿠키도 다른 하위 도메인이 심을 수 없게 __Host- 를 붙인다
+      expect(cookieOf(start, STATE_COOKIE)).toBeUndefined();
+      expect(cookieOf(start, SECURE_STATE_COOKIE)).toMatchObject({ secure: true, httpOnly: true, path: '/' });
+      expect(cookieOf(start, SECURE_STATE_COOKIE)!.domain).toBeUndefined();
+      expect(cookieOf(finish, SECURE_STATE_COOKIE)).toMatchObject({ value: '', secure: true, path: '/' });
       expect(cookieOf(finish, SESSION_COOKIE)).toBeUndefined();
       expect(session).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Lax', path: '/' });
       expect(session!.domain).toBeUndefined();
@@ -413,5 +477,144 @@ describe('로그인 설정 없이 띄운 서버', () => {
     } finally {
       await bare.close();
     }
+  });
+});
+
+describe('웹 주소의 /api 아래에 붙은 서버 (기본 설정)', () => {
+  it('돌아올 주소에 /api 를 붙이고, 프록시가 /api 를 떼고 넘기면 로그인이 끝난다', async () => {
+    const proxied = buildApp({ db, auth: testAuth({ publicApiPath: undefined }) });
+    await proxied.ready();
+    try {
+      await seedStaff('fake-director');
+      const { start, finish, session } = await login('fake-director', { target: proxied, apiPath: '/api' });
+      const back = new URL(start.headers.location as string);
+      expect(back.origin + back.pathname).toBe(`${WEB_ORIGIN}/api/auth/fake/callback`);
+      // 쿠키는 웹 주소 전체에서 보내야 /api 아래의 돌아올 주소로도 간다
+      expect(cookieOf(start, STATE_COOKIE)!.path).toBe('/');
+      expect(finish.headers.location).toBe('/app');
+      expect(session).toBeDefined();
+    } finally {
+      await proxied.close();
+    }
+  });
+});
+
+describe('웹 주소가 여럿일 때', () => {
+  const STAFF = 'http://academy.localhost:5173';
+  const PARENT = 'http://parent.localhost:5173';
+
+  it('요청이 들어온 주소로 돌려보내고, 모르는 주소로 들어온 요청은 받지 않는다', async () => {
+    const multi = buildApp({ db, auth: testAuth({ allowedOrigins: [STAFF, PARENT] }) });
+    await multi.ready();
+    try {
+      const start = (host: string) =>
+        multi.inject({ method: 'GET', url: '/auth/fake/start', headers: { host } });
+
+      expect(new URL((await start('parent.localhost:5173')).headers.location as string).origin).toBe(PARENT);
+      expect(new URL((await start('ACADEMY.localhost:5173')).headers.location as string).origin).toBe(STAFF);
+
+      const unknown = await start('evil.example');
+      expect(unknown.statusCode).toBe(400);
+      expect(unknown.json().code).toBe('UNKNOWN_HOST');
+      expect(contractErrors('Error', unknown.json())).toBeNull();
+      expect(cookieOf(unknown, STATE_COOKIE)).toBeUndefined();
+    } finally {
+      await multi.close();
+    }
+  });
+});
+
+describe('제공자가 여럿일 때', () => {
+  /** 테스트용 두 번째 제공자. 받은 code 를 회원 번호로 돌려주되, 누가 확인했는지는 정해 준 대로 말한다. */
+  const second = (claims: string): IdentityProvider => ({
+    id: 'second',
+    authorizationUrl: ({ state, redirectUri }) => `${redirectUri}?code=fake-director&state=${state}`,
+    resolveIdentity: async ({ code }) => ({ provider: claims, subject: code }),
+  });
+
+  async function withProviders(provider: IdentityProvider, run: (target: FastifyInstance) => Promise<void>) {
+    const target = buildApp({ db, auth: testAuth({ providers: [createFakeIdentityProvider(), provider] }) });
+    await target.ready();
+    try {
+      await run(target);
+    } finally {
+      await target.close();
+    }
+  }
+
+  it('한 제공자로 시작한 로그인을 다른 제공자의 주소로 끝낼 수 없다', async () => {
+    await seedStaff('fake-director');
+    await withProviders(second('second'), async (target) => {
+      const start = await target.inject({ method: 'GET', url: '/auth/fake/start' });
+      const state = new URL(start.headers.location as string).searchParams.get('state')!;
+      const res = await target.inject({
+        method: 'GET',
+        url: `/auth/second/callback?code=fake-director&state=${state}`,
+        cookies: { [STATE_COOKIE]: cookieOf(start, STATE_COOKIE)!.value },
+      });
+      expect(res.headers.location).toBe('/?error=failed');
+      expect(await count('sessions')).toBe(0);
+    });
+  });
+
+  it('제공자가 다른 제공자의 이름으로 답하면 로그인되지 않는다', async () => {
+    await seedStaff('fake-director');
+    await withProviders(second('fake'), async (target) => {
+      const start = await target.inject({ method: 'GET', url: '/auth/second/start' });
+      const back = new URL(start.headers.location as string);
+      const res = await target.inject({
+        method: 'GET',
+        url: back.pathname + back.search,
+        cookies: { [STATE_COOKIE]: cookieOf(start, STATE_COOKIE)!.value },
+      });
+      expect(res.headers.location).toBe('/?error=failed');
+      expect(await count('sessions')).toBe(0);
+    });
+  });
+});
+
+describe('기한이 지난 로그인 기록 치우기', () => {
+  it('로그인하는 사람이 없어도 한 시간마다 지운다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const sweeping = buildApp({ db, auth: testAuth() });
+    try {
+      await sweeping.ready();
+      const { accountId } = await seedStaff('fake-director');
+      await db.query(
+        `INSERT INTO sessions (token_hash, account_id, last_used_at)
+         VALUES ($1, $3, now() - interval '31 days'), ($2, $3, now())`,
+        ['0'.repeat(64), '1'.repeat(64), accountId],
+      );
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      vi.useRealTimers();
+      await expect.poll(() => count('sessions')).toBe(1);
+      const { rows } = await db.query('SELECT token_hash FROM sessions');
+      expect(rows).toEqual([{ token_hash: '1'.repeat(64) }]);
+    } finally {
+      vi.useRealTimers();
+      await sweeping.close();
+    }
+  });
+});
+
+describe('없는 주소', () => {
+  it('계약의 Error 모양으로 404 를 주고, 주소의 쿼리를 본문에 옮기지 않는다', async () => {
+    const res = await app.inject({ method: 'GET', url: '/nope/callback?code=fake-code-123&state=fake-state' });
+    expect(res.statusCode).toBe(404);
+    expect(contractErrors('Error', res.json())).toBeNull();
+    expect(res.json().code).toBe('NOT_FOUND');
+    expect(res.body).not.toContain('fake-code-123');
+  });
+});
+
+describe('로그아웃 요청의 본문', () => {
+  it('JSON 이라고 하고 본문을 비우면 400 (계약에 적혀 있다). 본문 없이 보내면 된다', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(contractErrors('Error', res.json())).toBeNull();
   });
 });

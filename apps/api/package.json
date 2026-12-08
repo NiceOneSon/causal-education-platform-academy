@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.ts",
+    "dev": "NODE_ENV=development node --watch src/server.ts",
     "start": "node src/server.ts",
     "typecheck": "tsc -p tsconfig.json"
   },

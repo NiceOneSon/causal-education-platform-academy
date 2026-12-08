@@ -15,9 +15,14 @@ export function createAuthRepository(db: Pool) {
       return rows[0]?.account_id ?? null;
     },
 
-    /** 로그인 기록을 만든다. 기한이 지난 기록은 이때 같이 지운다. */
-    async createSession(accountId: string, tokenHash: string, idleDays: number): Promise<void> {
+    /** 마지막으로 쓴 뒤 기한이 지난 로그인 기록을 모두 지운다. */
+    async deleteExpiredSessions(idleDays: number): Promise<void> {
       await db.query('DELETE FROM sessions WHERE last_used_at <= now() - make_interval(days => $1)', [idleDays]);
+    },
+
+    /** 로그인 기록을 만든다. 기한이 지난 기록은 이때도 같이 지운다. */
+    async createSession(accountId: string, tokenHash: string, idleDays: number): Promise<void> {
+      await this.deleteExpiredSessions(idleDays);
       await db.query('INSERT INTO sessions (token_hash, account_id) VALUES ($1, $2)', [tokenHash, accountId]);
     },
 

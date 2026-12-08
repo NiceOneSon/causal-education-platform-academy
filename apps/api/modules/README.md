@@ -21,4 +21,14 @@
 - 강사로 로그인: http://localhost:5173/api/auth/fake/start?loginHint=fake-teacher
 - 로그인한 계정 보기: http://localhost:5173/api/me
 
-가짜 제공자는 운영 환경(`NODE_ENV=production`)에서는 켤 수 없다. 서버가 뜨지 않는다.
+가짜 제공자는 `NODE_ENV` 가 `development`·`test` 이고 웹 주소(`PUBLIC_ORIGINS`)가 모두 이 컴퓨터 안의 주소일 때만 켜진다.
+그 밖의 값(production, staging, 빈 값)은 모두 운영 환경으로 보고, 가짜 제공자를 켜면 서버가 뜨지 않는다.
+
+웹은 API를 자기 주소의 `/api` 아래에서 부른다(개발에서는 Vite가 `/api` 를 떼고 서버로 넘긴다, `apps/web/vite.config.ts`).
+로그인 쿠키와 제공자가 돌려보낼 주소가 이 모양을 따른다. 운영에서 `/api` 를 어떻게 붙일지는 아직 정하지 않았다.
+
+## 계약에 적는 로그인 필요 표시
+
+모든 operation 은 `security` 를 적는다(파일 맨 위의 기본값도 된다). 로그인 없이 받으면 `security: []` 라고 적는다.
+적지 않았거나 이름을 틀리게 적으면 서버가 뜨지 않는다. 로그인이 필요한 operation 의 핸들러는 `requireAuth(request)` 로 계정을 꺼낸다.
+`contracts/openapi/academies.yaml` 은 아직 `security: []` 다(초안). 로그인한 원장·강사만 쓰도록 바꿔야 한다.

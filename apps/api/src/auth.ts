@@ -57,28 +57,33 @@ export const newSessionToken = (): string => randomBytes(32).toString('base64url
 export const hashSessionToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 /**
- * 로그인 쿠키의 이름.
+ * 쿠키의 이름.
  * https 에서는 __Host- 를 붙인다. 브라우저는 이 이름의 쿠키를 Secure, Path=/, Domain 없음일 때만 받으므로
- * 주소를 하위 도메인으로 나눠도 다른 하위 도메인이 이 쿠키를 덮어쓸 수 없다.
+ * 주소를 하위 도메인으로 나눠도 다른 하위 도메인이 이 쿠키를 심거나 덮어쓸 수 없다.
  */
-export function sessionCookieName(config: Pick<ResolvedAuthOptions, 'secureCookies'>): string {
-  return config.secureCookies ? '__Host-academy_session' : 'academy_session';
+export function cookieName(config: Pick<ResolvedAuthOptions, 'secureCookies'>, base: string): string {
+  return config.secureCookies ? `__Host-${base}` : base;
 }
 
-/** 쿠키를 주고 지울 때 같이 쓰는 속성 (지울 때도 같아야 브라우저가 같은 쿠키로 본다). */
-export function sessionCookieAttributes(config: Pick<ResolvedAuthOptions, 'secureCookies'>) {
+/** 쿠키를 주고 지울 때 같이 쓰는 속성 (지울 때도 같아야 브라우저가 같은 쿠키로 본다). __Host- 는 Path=/ 여야 한다. */
+export function cookieAttributes(config: Pick<ResolvedAuthOptions, 'secureCookies'>) {
   return { path: '/', httpOnly: true, sameSite: 'lax' as const, secure: config.secureCookies };
+}
+
+/** 로그인 쿠키의 이름 */
+export function sessionCookieName(config: Pick<ResolvedAuthOptions, 'secureCookies'>): string {
+  return cookieName(config, 'academy_session');
 }
 
 export function setSessionCookie(reply: FastifyReply, config: ResolvedAuthOptions, token: string): void {
   reply.setCookie(sessionCookieName(config), token, {
-    ...sessionCookieAttributes(config),
+    ...cookieAttributes(config),
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
 }
 
 export function clearSessionCookie(reply: FastifyReply, config: ResolvedAuthOptions): void {
-  reply.clearCookie(sessionCookieName(config), sessionCookieAttributes(config));
+  reply.clearCookie(sessionCookieName(config), cookieAttributes(config));
 }
 
 /** 로그인 확인이 쓰는 로그인 기록 저장소 */

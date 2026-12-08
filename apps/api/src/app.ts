@@ -5,11 +5,31 @@ import { createAcademiesHandlers } from '../modules/academies/handlers.ts';
 import { createAcademiesRepository } from '../modules/academies/repository.ts';
 import { createAuthHandlers } from '../modules/auth/handlers.ts';
 import { createAuthRepository } from '../modules/auth/repository.ts';
-import { type AuthOptions, createAuthentication, resolveAuthOptions } from './auth.ts';
+import { type AuthOptions, createAuthentication, resolveAuthOptions, STAFF_SESSION_IDLE_DAYS } from './auth.ts';
 import { type Contract, loadContract } from './contract.ts';
 import { HttpError, type Handlers } from './http.ts';
 
 const CONTRACTS_DIR = new URL('../../../contracts/openapi/', import.meta.url);
+const SESSION_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * 로그에 남길 것만 고른다.
+ * 요청은 방법과 경로만 남긴다. 본문은 남기지 않고 (학생 이름 등이 들어갈 수 있다),
+ * 쿼리와 보낸 쪽 주소(IP)도 남기지 않는다 (쿼리에는 로그인 제공자가 준 일회용 값이 들어 있다).
+ * 오류는 DB 오류의 detail 을 남기지 않는다 (걸린 줄의 값이 그대로 들어 있다).
+ */
+export const logSerializers = {
+  req: (request: { method?: string; url?: string }) => ({
+    method: request.method,
+    url: request.url?.split('?')[0],
+  }),
+  err: (error: { name: string; message: string; stack?: string; code?: unknown }) => ({
+    type: error.name,
+    code: error.code,
+    message: error.message,
+    stack: error.stack ?? '',
+  }),
+};
 
 export interface AppOptions {
   db: Pool;
@@ -55,23 +75,11 @@ export function registerContract(
 
 export function buildApp({ db, logger = false, auth }: AppOptions): FastifyInstance {
   const app = Fastify({
-    // 로그에 요청 본문을 남기지 않는다 (학생 이름 등이 들어갈 수 있다).
-    // 주소의 쿼리와 보낸 쪽 주소(IP)도 남기지 않는다 (쿼리에는 로그인 제공자가 준 일회용 값이 들어 있다).
-    logger: logger
-      ? {
-          level: 'info',
-          serializers: {
-            req: (request: { method?: string; url?: string }) => ({
-              method: request.method,
-              url: request.url?.split('?')[0],
-            }),
-          },
-        }
-      : false,
+    logger: logger ? { level: 'info', serializers: logSerializers } : false,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
   });
 
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       return reply.status(error.statusCode).send({ code: error.code, message: error.message });
     }
@@ -82,8 +90,14 @@ export function buildApp({ db, logger = false, auth }: AppOptions): FastifyInsta
     if (e.statusCode && e.statusCode < 500) {
       return reply.status(e.statusCode).send({ code: 'BAD_REQUEST', message: e.message });
     }
-    app.log.error(error);
+    request.log.error(error);
     return reply.status(500).send({ code: 'INTERNAL', message: '서버 오류' });
+  });
+
+  // 없는 주소. 기본 응답은 주소를 쿼리까지 본문과 로그에 그대로 싣는다. 경로만 남기고 계약의 Error 모양으로 답한다.
+  app.setNotFoundHandler((request, reply) => {
+    request.log.info({ path: request.url.split('?')[0] }, '없는 주소');
+    return reply.status(404).send({ code: 'NOT_FOUND', message: '없는 주소다' });
   });
 
   const authOptions = resolveAuthOptions(auth);
@@ -92,6 +106,13 @@ export function buildApp({ db, logger = false, auth }: AppOptions): FastifyInsta
   app.register(fastifyCookie, { secret: authOptions.cookieSecret });
   app.decorateRequest('auth', null);
   app.addHook('onRequest', guardOrigin);
+
+  // 기한이 지난 로그인 기록은 로그인할 때 지우고, 로그인하는 사람이 없어도 한 시간마다 지운다.
+  const sweep = setInterval(() => {
+    authRepository.deleteExpiredSessions(STAFF_SESSION_IDLE_DAYS).catch((error: unknown) => app.log.error(error));
+  }, SESSION_SWEEP_INTERVAL_MS);
+  sweep.unref();
+  app.addHook('onClose', async () => clearInterval(sweep));
 
   app.get('/health', async () => ({ status: 'ok' }));
 
