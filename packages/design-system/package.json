@@ -1,0 +1,8 @@
+{
+  "name": "@academy/design-system",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./tokens.css": "./src/tokens.css"
+  }
+}
