@@ -64,16 +64,33 @@ describe('서버 설정', () => {
   });
 
   it('가짜 로그인 제공자는 웹 주소가 모두 이 컴퓨터 안의 주소일 때만 켠다', () => {
-    const lan = { ...DEV, PUBLIC_ORIGINS: 'http://192.168.0.10:5173' };
+    const lan = { ...DEV, PUBLIC_ORIGINS: 'http://192.168.0.10:5173', SESSION_SECRET: SECRET };
     // 바깥에서 열 수 있는 주소면 기본으로 켜지지 않고, 켜려고 해도 뜨지 않는다
     expect(providerIds(lan)).toEqual([]);
     expect(() => loadConfig({ ...lan, AUTH_PROVIDERS: 'fake' })).toThrow(/가짜 로그인 제공자는 웹 주소가 모두/);
     expect(() =>
-      loadConfig({ ...DEV, PUBLIC_ORIGINS: 'http://localhost:5173,https://academy.example.test', AUTH_PROVIDERS: 'fake' }),
+      loadConfig({
+        ...lan,
+        PUBLIC_ORIGINS: 'http://localhost:5173,https://academy.example.test',
+        AUTH_PROVIDERS: 'fake',
+      }),
+    ).toThrow(/가짜 로그인 제공자는 웹 주소가 모두/);
+    // 이름만 localhost 로 시작하는 바깥 주소도 받지 않는다
+    expect(() =>
+      loadConfig({ ...lan, PUBLIC_ORIGINS: 'http://localhost.example.test', AUTH_PROVIDERS: 'fake' }),
     ).toThrow(/가짜 로그인 제공자는 웹 주소가 모두/);
     expect(providerIds({ ...DEV, PUBLIC_ORIGINS: 'http://academy.localhost:5173,http://127.0.0.1:5173' })).toEqual([
       'fake',
     ]);
+  });
+
+  it('개발용 서명 값도 웹 주소가 모두 이 컴퓨터 안의 주소일 때만 쓴다', () => {
+    for (const origin of ['http://192.168.0.10:5173', 'https://staging.example.test']) {
+      const env = { ...DEV, PUBLIC_ORIGINS: origin };
+      expect(() => loadConfig(env), origin).toThrow(/SESSION_SECRET 은 32자 이상/);
+      expect(() => loadConfig({ ...env, NODE_ENV: 'test' }), origin).toThrow(/SESSION_SECRET 은 32자 이상/);
+      expect(loadConfig({ ...env, SESSION_SECRET: SECRET }).auth.cookieSecret).toBe(SECRET);
+    }
   });
 
   it('모르는 제공자 이름이나 웹 주소가 아닌 값은 받지 않는다', () => {
@@ -91,11 +108,15 @@ describe('서버 설정', () => {
   });
 
   it('빈 값은 없는 것으로 본다', () => {
-    const config = loadConfig({ ...DEV, SESSION_SECRET: '', PUBLIC_ORIGINS: '  ', AUTH_PROVIDERS: '', PORT: '' });
-    expect(config.port).toBe(3000);
-    expect(config.auth.providers.map((p) => p.id)).toEqual(['fake']);
-    expect(config.auth.allowedOrigins).toEqual(['http://localhost:5173']);
-    expect(config.auth.cookieSecret.length).toBeGreaterThanOrEqual(32);
+    for (const origins of ['  ', ',', ' , ']) {
+      const config = loadConfig({ ...DEV, SESSION_SECRET: '', PUBLIC_ORIGINS: origins, AUTH_PROVIDERS: '', PORT: '' });
+      expect(config.port).toBe(3000);
+      expect(config.auth.providers.map((p) => p.id)).toEqual(['fake']);
+      expect(config.auth.allowedOrigins).toEqual(['http://localhost:5173']);
+      expect(config.auth.cookieSecret.length).toBeGreaterThanOrEqual(32);
+    }
+    // 운영 환경에서 쉼표만 적은 것도 없는 것이다
+    expect(() => loadConfig({ ...PROD, PUBLIC_ORIGINS: ',' })).toThrow(/PUBLIC_ORIGINS 에 웹 주소가 있어야/);
   });
 
   it('웹 주소가 모두 https 면 쿠키에 Secure 를 붙인다', () => {

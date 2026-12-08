@@ -64,19 +64,26 @@ export function loadConfig(env: Env): Config {
   const port = Number(read(env, 'PORT') ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`PORT 가 포트 번호가 아니다: ${env.PORT}`);
 
-  const allowedOrigins = list(read(env, 'PUBLIC_ORIGINS') ?? (devLike ? DEV_WEB_ORIGIN : '')).map(parseOrigin);
-  if (!devLike && allowedOrigins.length === 0) {
+  const origins = list(read(env, 'PUBLIC_ORIGINS') ?? '');
+  const allowedOrigins = (origins.length > 0 ? origins : devLike ? [DEV_WEB_ORIGIN] : []).map(parseOrigin);
+  if (allowedOrigins.length === 0) {
     throw new Error(`PUBLIC_ORIGINS 에 웹 주소가 있어야 한다. ${DEV_HINT}`);
   }
   if (!devLike && allowedOrigins.some((origin) => !origin.startsWith('https://'))) {
     throw new Error(`PUBLIC_ORIGINS 는 모두 https 주소여야 한다. ${DEV_HINT}`);
   }
 
-  const cookieSecret = read(env, 'SESSION_SECRET') ?? (devLike ? DEV_SESSION_SECRET : '');
-  if (cookieSecret.length < 32) throw new Error(`SESSION_SECRET 은 32자 이상이어야 한다. ${DEV_HINT}`);
+  // 개발용 서명 값과 가짜 로그인 제공자는 개발·테스트이고 웹 주소가 모두 이 컴퓨터 안의 주소일 때만 쓴다.
+  // (개발용 서명 값은 레포에 적혀 있고, 가짜 제공자는 아무 회원 번호로나 로그인시킨다.)
+  const localOnly = devLike && allowedOrigins.every(isLocalOrigin);
 
-  // 가짜 제공자는 아무 회원 번호로나 로그인시킨다. 개발·테스트이고 웹 주소가 모두 이 컴퓨터 안의 주소일 때만 켠다.
-  const fakeAllowed = devLike && allowedOrigins.every(isLocalOrigin);
+  const cookieSecret = read(env, 'SESSION_SECRET') ?? (localOnly ? DEV_SESSION_SECRET : '');
+  if (cookieSecret.length < 32) {
+    const why = devLike ? '웹 주소가 이 컴퓨터 밖의 주소면 개발용 값을 쓰지 않는다' : DEV_HINT;
+    throw new Error(`SESSION_SECRET 은 32자 이상이어야 한다. ${why}`);
+  }
+
+  const fakeAllowed = localOnly;
   const providerNames = new Set(
     list(read(env, 'AUTH_PROVIDERS') ?? (fakeAllowed ? 'fake' : '')).map((name) => name.toLowerCase()),
   );

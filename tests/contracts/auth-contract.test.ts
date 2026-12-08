@@ -1,11 +1,11 @@
 // 서버가 contracts/openapi/auth.yaml 의 모든 operation을 구현하는지,
 // 계약 읽기가 쿼리 파라미터와 "로그인 필요" 표시를 읽는지 확인한다 (규칙 5).
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import pg from 'pg';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { RETURN_PATH_PATTERN } from '../../apps/api/modules/auth/handlers.ts';
 import { buildApp, registerContract } from '../../apps/api/src/app.ts';
 import { type Contract, loadContract } from '../../apps/api/src/contract.ts';
@@ -98,6 +98,7 @@ describe('돌아갈 경로', () => {
 describe('계약 읽기: 로그인 필요 표시(security)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'academy-contract-'));
   let files = 0;
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   /** 작은 계약 파일을 만들어 읽는다. top 은 파일 맨 위, op 는 operation 안에 들어갈 줄이다. */
   function load({ top = '', op = '', parameters = '' } = {}): Contract {
@@ -128,6 +129,11 @@ describe('계약 읽기: 로그인 필요 표시(security)', () => {
 
   it('어디에도 적지 않으면 서버가 뜨지 않는다 (적는 것을 잊어 열려 버리지 않게)', () => {
     expect(() => load()).toThrow(/GET \/x: security 가 없다/);
+  });
+
+  it('operation 에 security 라고만 적고 값을 비우면 기본값으로 넘어가지 않고 서버가 뜨지 않는다', () => {
+    expect(() => load({ top: LOGIN, op: 'security:' })).toThrow(/GET \/x: security 가 없다/);
+    expect(() => load({ top: 'security: []', op: 'security:' })).toThrow(/GET \/x: security 가 없다/);
   });
 
   it('파일 맨 위의 기본값을 따르고, operation 에 적으면 그쪽을 따른다', () => {

@@ -16,19 +16,34 @@ const SESSION_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
  * 로그에 남길 것만 고른다.
  * 요청은 방법과 경로만 남긴다. 본문은 남기지 않고 (학생 이름 등이 들어갈 수 있다),
  * 쿼리와 보낸 쪽 주소(IP)도 남기지 않는다 (쿼리에는 로그인 제공자가 준 일회용 값이 들어 있다).
- * 오류는 DB 오류의 detail 을 남기지 않는다 (걸린 줄의 값이 그대로 들어 있다).
+ * DB 오류는 종류(code)와 걸린 제약 이름만 남긴다. detail 과 메시지에는 줄의 값이나 넣으려던 값이 들어갈 수 있다.
  */
 export const logSerializers = {
   req: (request: { method?: string; url?: string }) => ({
     method: request.method,
     url: request.url?.split('?')[0],
   }),
-  err: (error: { name: string; message: string; stack?: string; code?: unknown }) => ({
-    type: error.name,
-    code: error.code,
-    message: error.message,
-    stack: error.stack ?? '',
-  }),
+  err: (error: {
+    name: string;
+    message: string;
+    stack?: string;
+    code?: unknown;
+    severity?: unknown;
+    constraint?: unknown;
+  }) => {
+    // pg 가 던진 DB 오류는 severity 와 code 가 있다.
+    if (typeof error.severity === 'string' && typeof error.code === 'string') {
+      const frames = (error.stack ?? '').split('\n').filter((line) => line.trimStart().startsWith('at '));
+      return {
+        type: error.name,
+        code: error.code,
+        constraint: error.constraint,
+        message: 'DB 오류',
+        stack: frames.join('\n'),
+      };
+    }
+    return { type: error.name, code: error.code, message: error.message, stack: error.stack ?? '' };
+  },
 };
 
 export interface AppOptions {

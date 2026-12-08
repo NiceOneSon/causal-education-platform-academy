@@ -135,7 +135,8 @@ export function loadContract(file: string | URL): Contract {
         method: method.toUpperCase() as ContractOperation['method'],
         path,
         url: path.replace(/\{(\w+)\}/g, ':$1'),
-        secured: isSecured(op.security ?? doc.security, securitySchemes, where),
+        // operation 에 security 라고 적었으면 값이 비어 있어도 파일의 기본값으로 넘어가지 않는다.
+        secured: isSecured('security' in op ? op.security : doc.security, securitySchemes, where),
         schema,
       });
     }
