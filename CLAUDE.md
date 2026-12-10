@@ -32,10 +32,11 @@
 | 경로 | 무엇 |
 |---|---|
 | `apps/api/` | REST 서버 (TypeScript, Fastify, Node 24가 `.ts`를 직접 실행) |
-| `apps/api/modules/` | academies · homework · item-bank · results · billing |
+| `apps/api/modules/` | academies · auth · homework · item-bank · results · billing |
 | `apps/web/` | 원장·강사·학생·학부모 화면 (React + Vite SPA) |
 | `packages/design-system/` | 디자인 시스템: 토큰(색·글꼴)과 기본 부품. Tailwind CSS v4. 화면은 부품만 쓴다 |
 | `contracts/` | OpenAPI 원본과 거기서 생성한 타입. 서버·웹 둘 다 여기에 맞춘다 |
+| `integrations/identity/` | 로그인 제공자(카카오·네이버)와 주고받는 코드 (지금은 인터페이스와 가짜 구현) |
 | `integrations/learning/` | learning과 주고받는 코드 (지금은 인터페이스와 가짜 구현) |
 | `integrations/messaging/` | 보고서 발송 |
 | `db/migrations/` | 순수 SQL 마이그레이션 (보호) |

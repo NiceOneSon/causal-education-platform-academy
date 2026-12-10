@@ -8,6 +8,8 @@ info:
     초안: 인증·권한은 아직 정의하지 않았다.
 tags:
   - name: academies
+# 초안: 아직 로그인 없이 받는다. 로그인한 원장·강사만 쓰도록 바꿀 때 이 줄을 고친다.
+security: []
 paths:
   /academies:
     get:
@@ -40,6 +42,8 @@ paths:
                 $ref: "#/components/schemas/Academy"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
   /academies/{academyId}:
     parameters:
       - $ref: "#/components/parameters/AcademyId"
@@ -95,6 +99,8 @@ paths:
                 $ref: "#/components/schemas/Teacher"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
   /academies/{academyId}/students:
@@ -134,6 +140,8 @@ paths:
                 $ref: "#/components/schemas/Student"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
   /academies/{academyId}/classes:
@@ -173,6 +181,8 @@ paths:
                 $ref: "#/components/schemas/Class"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -210,6 +220,8 @@ paths:
           description: 배정됨
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
 components:
@@ -238,6 +250,12 @@ components:
   responses:
     BadRequest:
       description: 요청 형식이 계약과 맞지 않음
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ForbiddenOrigin:
+      description: 허용하지 않은 웹 주소에서 온 요청 (상태를 바꾸는 요청은 허용한 웹 주소에서 온 것만 받는다)
       content:
         application/json:
           schema:

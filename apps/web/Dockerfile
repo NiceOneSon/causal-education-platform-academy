@@ -5,6 +5,7 @@ COPY package.json package-lock.json tsconfig.base.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY contracts/package.json contracts/
+COPY integrations/identity/package.json integrations/identity/
 COPY integrations/learning/package.json integrations/learning/
 COPY integrations/messaging/package.json integrations/messaging/
 COPY packages/design-system/package.json packages/design-system/

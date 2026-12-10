@@ -12,7 +12,9 @@ export interface ContractOperation {
   url: string;
   /** OpenAPI 경로 문법: /academies/{academyId} */
   path: string;
-  schema: { params?: Json; body?: Json; response: Record<string, Json> };
+  /** 계약의 security 가 걸려 있으면 true. 로그인한 요청만 받는다. */
+  secured: boolean;
+  schema: { params?: Json; querystring?: Json; body?: Json; response: Record<string, Json> };
 }
 
 export interface Contract {
@@ -50,6 +52,26 @@ function resolveRef(doc: Json, node: Json): Json {
   return cur as Json;
 }
 
+/**
+ * 로그인이 필요한 operation 인가.
+ * 모든 operation 은 security 를 적어야 한다 (파일 맨 위의 기본값도 된다). 로그인 없이 받으면 security: [] 라고 적는다.
+ * 적지 않았거나 이름을 틀리게 적으면 서버를 띄우지 않는다. 잊어서 열려 버리는 일이 없게 한다.
+ */
+function isSecured(declared: unknown, schemes: string[], where: string): boolean {
+  if (!Array.isArray(declared)) {
+    throw new Error(`${where}: security 가 없다. 로그인 없이 받는 operation 이면 security: [] 라고 적는다`);
+  }
+  const requirements = (declared as Json[]).map((requirement) => Object.keys(requirement));
+  for (const name of requirements.flat()) {
+    if (!schemes.includes(name)) throw new Error(`${where}: 계약의 securitySchemes 에 없는 이름이다: ${name}`);
+  }
+  const open = requirements.filter((names) => names.length === 0).length;
+  if (open > 0 && open < requirements.length) {
+    throw new Error(`${where}: 로그인이 있어도 되고 없어도 되는 security 는 지원하지 않는다`);
+  }
+  return requirements.length > 0 && open === 0;
+}
+
 function jsonSchemaOf(content: unknown): Json | undefined {
   const schema = (content as Json | undefined)?.['application/json'] as Json | undefined;
   return schema?.schema ? (rewriteSchema(schema.schema) as Json) : undefined;
@@ -63,6 +85,7 @@ export function loadContract(file: string | URL): Contract {
     ...(rewriteSchema(schema) as Json),
   }));
 
+  const securitySchemes = Object.keys((components.securitySchemes ?? {}) as Json);
   const operations: ContractOperation[] = [];
   for (const [path, rawItem] of Object.entries(doc.paths as Json)) {
     const item = rawItem as Json;
@@ -73,7 +96,14 @@ export function loadContract(file: string | URL): Contract {
       const operationId = op.operationId;
       if (typeof operationId !== 'string') throw new Error(`${method} ${path}: operationId 가 없다`);
 
+      const where = `${method.toUpperCase()} ${path}`;
       const params = [...shared, ...((op.parameters ?? []) as Json[]).map((p) => resolveRef(doc, p))];
+      for (const p of params) {
+        // 서버가 검사하지 않는 자리의 파라미터가 계약에만 있으면 계약과 서버가 어긋난다.
+        if (p.in !== 'path' && p.in !== 'query') {
+          throw new Error(`${where}: ${String(p.in)} 파라미터(${String(p.name)})는 지원하지 않는다`);
+        }
+      }
       const pathParams = params.filter((p) => p.in === 'path');
       const schema: ContractOperation['schema'] = { response: {} };
       if (pathParams.length) {
@@ -81,6 +111,15 @@ export function loadContract(file: string | URL): Contract {
           type: 'object',
           required: pathParams.map((p) => p.name),
           properties: Object.fromEntries(pathParams.map((p) => [p.name, rewriteSchema(p.schema)])),
+        };
+      }
+      const queryParams = params.filter((p) => p.in === 'query');
+      if (queryParams.length) {
+        const required = queryParams.filter((p) => p.required === true).map((p) => p.name);
+        schema.querystring = {
+          type: 'object',
+          ...(required.length ? { required } : {}),
+          properties: Object.fromEntries(queryParams.map((p) => [p.name, rewriteSchema(p.schema)])),
         };
       }
       if (op.requestBody) {
@@ -96,6 +135,8 @@ export function loadContract(file: string | URL): Contract {
         method: method.toUpperCase() as ContractOperation['method'],
         path,
         url: path.replace(/\{(\w+)\}/g, ':$1'),
+        // operation 에 security 라고 적었으면 값이 비어 있어도 파일의 기본값으로 넘어가지 않는다.
+        secured: isSecured('security' in op ? op.security : doc.security, securitySchemes, where),
         schema,
       });
     }

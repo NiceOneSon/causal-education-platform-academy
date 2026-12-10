@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.ts",
+    "dev": "NODE_ENV=development node --watch src/server.ts",
     "start": "node src/server.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@academy/integration-identity": "*",
+    "@fastify/cookie": "^11.1.5",
     "fastify": "^5.6.0",
     "pg": "^8.16.0",
     "yaml": "^2.8.0"

@@ -1,14 +1,17 @@
 import pg from 'pg';
 import { buildApp } from './app.ts';
+import { type Config, loadConfig } from './config.ts';
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-  console.error('DATABASE_URL 이 필요하다 (.env.example 참고)');
+let config: Config;
+try {
+  config = loadConfig(process.env);
+} catch (err) {
+  console.error((err as Error).message);
   process.exit(1);
 }
 
-const db = new pg.Pool({ connectionString: databaseUrl });
-const app = buildApp({ db, logger: true });
+const db = new pg.Pool({ connectionString: config.databaseUrl });
+const app = buildApp({ db, logger: true, auth: config.auth });
 
 const shutdown = async () => {
   await app.close();
@@ -18,4 +21,4 @@ const shutdown = async () => {
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
-await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 3000) });
+await app.listen({ host: '0.0.0.0', port: config.port });
